@@ -84,8 +84,9 @@ uvicorn main:app --reload            # http://127.0.0.1:8000
 cd frontend && npm install && npm run dev
 ```
 
-The dev server proxies `/api/*` to port 8000. In production Vercel serves `frontend/` and
-rewrites `/api/*` to the Render backend (see `frontend/vercel.json`).
+The dev server proxies `/api/*` to port 8000. In production Vercel serves `frontend/`, and
+the browser calls the Render backend directly. If that fails it falls back to Vercel's
+`/api/*` rewrite (see `frontend/vercel.json`), which Render's edge sometimes rate-limits.
 
 ## Draft board (local only)
 

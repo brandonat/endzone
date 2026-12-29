@@ -68,24 +68,40 @@
     return t ? `${w}-${l}-${t}` : `${w}-${l}`;
   }
 
-  async function fetchJson(url, options) {
-    const res = await fetch(url, options);
-    // A gateway timeout or an unhandled server error comes back as plain text
-    // or HTML, so parse the body by hand rather than letting res.json() throw
-    // a message that says nothing about what actually went wrong.
-    const text = await res.text();
-    let body = null;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      throw new Error(
-        res.ok
-          ? 'The server sent a response that was not valid JSON.'
-          : `Server responded ${res.status} ${res.statusText}. ${text.slice(0, 200)}`.trim(),
-      );
+  // In production the browser calls Render directly. Going through Vercel's
+  // /api rewrite makes every visitor arrive from Vercel's shared IPs, which
+  // Render's Cloudflare edge sometimes answers with a 429 "Just a moment..."
+  // challenge page. The rewrite stays as a fallback. In dev, Vite proxies /api.
+  const API_BASES = import.meta.env.PROD ? ['https://endzone.onrender.com', ''] : [''];
+
+  // Every endpoint used here is safe to repeat, so trying a second route is fine.
+  async function fetchJson(path, options) {
+    let failure;
+    for (const base of API_BASES) {
+      let res;
+      let body;
+      try {
+        res = await fetch(base + path, options);
+      } catch {
+        // Offline, or a challenge page the browser hid for lacking CORS headers.
+        failure = 'Could not reach the scores server. Please try again in a minute.';
+        continue;
+      }
+      try {
+        body = JSON.parse(await res.text());
+      } catch {
+        // The API only speaks JSON, so this came from a gateway in front of it.
+        failure =
+          res.status === 429
+            ? 'The scores server is temporarily limiting requests (429). Please try again in a minute.'
+            : `The scores server is unavailable (${res.status}). Please try again in a minute.`;
+        continue;
+      }
+      // A JSON error is the app's own answer; another route would not change it.
+      if (!res.ok) throw new Error(body.detail || `Server responded ${res.status}`);
+      return body;
     }
-    if (!res.ok) throw new Error(body.detail || `Server responded ${res.status}`);
-    return body;
+    throw new Error(failure);
   }
 
   async function load(refresh = false) {
